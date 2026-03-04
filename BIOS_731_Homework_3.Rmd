@@ -1,0 +1,1288 @@
+---
+title: "BIOS 731 Homework 3"
+author: "Bo"
+date: "2026-03-03"
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+```
+
+# Problem 0
+
+GitHub repository: `https://github.com/bshen328-ship-it/bios731_hw3_Shen.git`
+
+# Problem 1
+
+## Logistic regression setup
+
+Suppose $Y_i \in \{0,1\}$ and
+
+$$
+Y_i \sim \text{Bernoulli}(\pi_i),
+$$
+
+where the logistic regression model is
+
+$$
+\text{logit}(\pi_i) = \log\left(\frac{\pi_i}{1-\pi_i}\right) = X_i^T \beta.
+$$
+
+Therefore,
+
+$$
+\pi_i = \frac{\exp(X_i^T\beta)}{1+\exp(X_i^T\beta)}.
+$$
+
+Here, $X_i$ is the $p \times 1$ predictor vector for subject $i$, and $\beta$ is the corresponding coefficient vector.
+
+## Likelihood
+
+Since $Y_i \sim \text{Bernoulli}(\pi_i)$, the probability mass function is
+
+$$
+f(y_i;\pi_i) = \pi_i^{y_i}(1-\pi_i)^{1-y_i}.
+$$
+
+Assuming independence, the likelihood is
+
+$$
+L(\beta)=\prod_{i=1}^n \pi_i^{y_i}(1-\pi_i)^{1-y_i}.
+$$
+
+Substituting the logistic form of $\pi_i$,
+
+$$
+L(\beta)
+=
+\prod_{i=1}^n
+\left(
+\frac{\exp(X_i^T\beta)}{1+\exp(X_i^T\beta)}
+\right)^{y_i}
+\left(
+\frac{1}{1+\exp(X_i^T\beta)}
+\right)^{1-y_i}.
+$$
+
+This simplifies to
+
+$$
+L(\beta)
+=
+\prod_{i=1}^n
+\frac{\exp(y_i X_i^T\beta)}{1+\exp(X_i^T\beta)}.
+$$
+
+Taking logs, the log-likelihood is
+
+$$
+\ell(\beta)
+=
+\sum_{i=1}^n
+\left[
+y_i X_i^T\beta - \log\{1+\exp(X_i^T\beta)\}
+\right].
+$$
+
+## Gradient
+
+Let $\eta_i = X_i^T\beta$. Then
+
+$$
+\ell(\beta)
+=
+\sum_{i=1}^n
+\left[
+y_i \eta_i - \log(1+e^{\eta_i})
+\right].
+$$
+
+Differentiating with respect to $\beta$,
+
+$$
+\nabla \ell(\beta)
+=
+\sum_{i=1}^n
+\left[
+y_i X_i - \frac{e^{\eta_i}}{1+e^{\eta_i}}X_i
+\right].
+$$
+
+Since
+
+$$
+\pi_i=\frac{e^{\eta_i}}{1+e^{\eta_i}},
+$$
+
+we obtain
+
+$$
+\nabla \ell(\beta)=\sum_{i=1}^n X_i(y_i-\pi_i).
+$$
+
+In matrix form,
+
+$$
+\nabla \ell(\beta)=X^T(y-\pi).
+$$
+
+## Hessian
+
+Differentiating again,
+
+$$
+\nabla^2 \ell(\beta)
+=
+-\sum_{i=1}^n \pi_i(1-\pi_i)X_iX_i^T.
+$$
+
+In matrix notation,
+
+$$
+\nabla^2 \ell(\beta) = -X^T W X,
+$$
+
+where
+
+$$
+W=\text{diag}\left(\pi_i(1-\pi_i)\right).
+$$
+
+## Newton's method update
+
+The general Newton update is
+
+$$
+\beta^{(t+1)}
+=
+\beta^{(t)}
+-
+\left[\nabla^2 \ell(\beta^{(t)})\right]^{-1}
+\nabla \ell(\beta^{(t)}).
+$$
+
+Substituting the gradient and Hessian from logistic regression,
+
+$$
+\beta^{(t+1)}
+=
+\beta^{(t)}
++
+(X^T W^{(t)} X)^{-1}X^T(y-\pi^{(t)}).
+$$
+
+Thus, the Newton's method update for logistic regression is
+
+$$
+\beta^{(t+1)}
+=
+\beta^{(t)}
++
+(X^T W^{(t)} X)^{-1}X^T(y-\pi^{(t)}).
+$$
+
+## Convexity
+
+The Hessian of the log-likelihood is
+
+$$
+\nabla^2 \ell(\beta) = -X^T W X.
+$$
+
+Because $W$ is diagonal with entries $\pi_i(1-\pi_i)\ge 0$, the matrix $X^T W X$ is positive semidefinite. Therefore,
+
+$$
+\nabla^2 \ell(\beta)\preceq 0,
+$$
+
+so the log-likelihood is concave. Equivalently, the negative log-likelihood is convex. Hence, logistic regression is a convex optimization problem when formulated as minimizing the negative log-likelihood.
+
+```{r}
+loglik_logistic <- function(beta, X, y) {
+  eta <- as.vector(X %*% beta)
+  sum(y * eta - log1p(exp(eta)))
+}
+
+grad_logistic <- function(beta, X, y) {
+  eta <- as.vector(X %*% beta)
+  pi <- 1 / (1 + exp(-eta))
+  as.vector(t(X) %*% (y - pi))
+}
+
+hess_logistic <- function(beta, X, y) {
+  eta <- as.vector(X %*% beta)
+  pi <- 1 / (1 + exp(-eta))
+  W <- as.vector(pi * (1 - pi))
+  -t(X) %*% (X * W)
+}
+```
+
+# Problem 2
+
+We now derive an MM (minorize-maximize) algorithm for logistic regression. Recall that the log-likelihood is
+
+$$
+\ell(\theta)
+=
+\sum_{i=1}^n \left[
+Y_i X_i^T \theta - \log\left\{1+\exp(X_i^T\theta)\right\}
+\right].
+$$
+
+The MM approach constructs a surrogate function $g(\theta \mid \theta^{(k)})$ such that
+
+$$
+g(\theta \mid \theta^{(k)}) \le \ell(\theta)
+\quad \text{for all } \theta,
+$$
+
+with equality at $\theta=\theta^{(k)}$. Maximizing this surrogate at each iteration guarantees ascent of the log-likelihood.
+
+## (A) First minorization step
+
+We focus on the difficult term
+
+$$
+-\log\left\{1+\exp(X_i^T\theta)\right\}.
+$$
+
+Let
+
+$$
+u = \exp(X_i^T\theta), \qquad
+u_0 = \exp(X_i^T\theta^{(k)}).
+$$
+
+Define
+
+$$
+f(\nu) = -\log(1+\nu), \qquad \nu>0.
+$$
+
+Then
+
+$$
+f'(\nu) = -\frac{1}{1+\nu}.
+$$
+
+Because
+
+$$
+f''(\nu) = \frac{1}{(1+\nu)^2} > 0,
+$$
+
+the function $f(\nu)$ is convex. Therefore, by the supporting hyperplane inequality for convex functions,
+
+$$
+f(\nu) \ge f(\nu_0) + f'(\nu_0)(\nu-\nu_0).
+$$
+
+Substituting $f(\nu)=-\log(1+\nu)$ gives
+
+$$
+-\log(1+\nu)
+\ge
+-\log(1+\nu_0) - \frac{1}{1+\nu_0}(\nu-\nu_0).
+$$
+
+Now substitute back $\nu=\exp(X_i^T\theta)$ and $\nu_0=\exp(X_i^T\theta^{(k)})$:
+
+$$
+-\log\left\{1+\exp(X_i^T\theta)\right\}
+\ge
+-\log\left\{1+\exp(X_i^T\theta^{(k)})\right\}
+-
+\frac{
+\exp(X_i^T\theta)-\exp(X_i^T\theta^{(k)})
+}{
+1+\exp(X_i^T\theta^{(k)})
+}.
+$$
+
+This is exactly the required inequality, with equality when $\theta=\theta^{(k)}$. Hence, the log term has been replaced by a linear function of $\exp(X_i^T\theta)$. This is the first minorization step.
+
+Substituting this bound into the full log-likelihood gives
+
+$$
+\ell(\theta)
+\ge
+\sum_{i=1}^n Y_i X_i^T\theta
+-
+\sum_{i=1}^n \log\left\{1+\exp(X_i^T\theta^{(k)})\right\}
+-
+\sum_{i=1}^n
+\frac{
+\exp(X_i^T\theta)-\exp(X_i^T\theta^{(k)})
+}{
+1+\exp(X_i^T\theta^{(k)})
+}.
+$$
+
+Ignoring terms that do not depend on $\theta$, this becomes
+
+$$
+\ell(\theta)
+\ge
+\sum_{i=1}^n Y_i X_i^T\theta
+-
+\sum_{i=1}^n
+\frac{\exp(X_i^T\theta)}{1+\exp(X_i^T\theta^{(k)})}
++ C,
+$$
+
+where $C$ is a constant independent of $\theta$.
+
+## (B) Apply the arithmetic-geometric mean inequality
+
+The remaining problematic term is $\exp(X_i^T\theta)$. Write
+
+$$
+X_i^T\theta
+=
+\sum_{j=1}^p X_{ij}\theta_j
+=
+\sum_{j=1}^p X_{ij}\bigl(\theta_j-\theta_j^{(k)}\bigr)
++
+X_i^T\theta^{(k)}.
+$$
+
+Therefore,
+
+$$
+\exp(X_i^T\theta)
+=
+\exp(X_i^T\theta^{(k)})
+\exp\left(
+\sum_{j=1}^p X_{ij}(\theta_j-\theta_j^{(k)})
+\right).
+$$
+
+Now define
+
+$$
+a_{ij} = \exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right), \qquad j=1,\dots,p.
+$$
+
+Then
+
+$$
+\prod_{j=1}^p a_{ij}^{1/p}
+=
+\exp\left(
+\sum_{j=1}^p X_{ij}(\theta_j-\theta_j^{(k)})
+\right).
+$$
+
+By the arithmetic-geometric mean inequality,
+
+$$
+\prod_{j=1}^p a_{ij}^{1/p}
+\le
+\frac{1}{p}\sum_{j=1}^p a_{ij}.
+$$
+
+Hence,
+
+$$
+\exp\left(
+\sum_{j=1}^p X_{ij}(\theta_j-\theta_j^{(k)})
+\right)
+\le
+\frac{1}{p}\sum_{j=1}^p \exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right).
+$$
+
+Multiplying both sides by $\exp(X_i^T\theta^{(k)})$ gives
+
+$$
+\exp(X_i^T\theta)
+\le
+\frac{1}{p}\exp(X_i^T\theta^{(k)})
+\sum_{j=1}^p \exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right).
+$$
+
+Substitute this upper bound into the lower bound from part (A). Since the exponential term appears with a minus sign, replacing it by an upper bound preserves the minorization. Thus,
+
+$$
+g(\theta \mid \theta^{(k)})
+=
+-\frac{1}{p}
+\sum_{i=1}^n
+\frac{\exp(X_i^T\theta^{(k)})}{1+\exp(X_i^T\theta^{(k)})}
+\sum_{j=1}^p
+\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right)
++
+\sum_{i=1}^n Y_i X_i^T\theta
++
+C,
+$$
+
+where $C$ does not depend on $\theta$.
+
+Dropping the additive constant, we obtain the minorizing function
+
+$$
+g(\theta \mid \theta^{(k)})
+=
+-\frac{1}{p}
+\sum_{i=1}^n
+\frac{\exp(X_i^T\theta^{(k)})}{1+\exp(X_i^T\theta^{(k)})}
+\sum_{j=1}^p
+\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right)
++
+\sum_{i=1}^n Y_i X_i^T\theta.
+$$
+
+This matches the form requested in the problem.
+
+## (C) Maximizing the minorizing function
+
+To maximize $g(\theta \mid \theta^{(k)})$, differentiate with respect to $\theta_j$.
+
+First note that
+
+$$
+\sum_{i=1}^n Y_i X_i^T\theta
+=
+\sum_{i=1}^n \sum_{j=1}^p Y_i X_{ij}\theta_j,
+$$
+
+so
+
+$$
+\frac{\partial}{\partial \theta_j}
+\sum_{i=1}^n Y_i X_i^T\theta
+=
+\sum_{i=1}^n Y_i X_{ij}.
+$$
+
+For the exponential term,
+
+$$
+\frac{\partial}{\partial \theta_j}
+\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right)
+=
+p X_{ij}\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right).
+$$
+
+Therefore,
+
+$$
+\frac{\partial g(\theta \mid \theta^{(k)})}{\partial \theta_j}
+=
+-\frac{1}{p}
+\sum_{i=1}^n
+\frac{\exp(X_i^T\theta^{(k)})}{1+\exp(X_i^T\theta^{(k)})}
+\cdot
+p X_{ij}\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right)
++
+\sum_{i=1}^n Y_i X_{ij}.
+$$
+
+Simplifying,
+
+$$
+\frac{\partial g(\theta \mid \theta^{(k)})}{\partial \theta_j}
+=
+-
+\sum_{i=1}^n
+\frac{\exp(X_i^T\theta^{(k)})}{1+\exp(X_i^T\theta^{(k)})}
+X_{ij}\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right)
++
+\sum_{i=1}^n Y_i X_{ij}.
+$$
+
+Since
+
+$$
+\exp\left(p X_{ij}(\theta_j-\theta_j^{(k)})\right)
+=
+\exp(-p X_{ij}\theta_j^{(k)})\exp(p X_{ij}\theta_j),
+$$
+
+we may also write
+
+$$
+\frac{\partial g(\theta \mid \theta^{(k)})}{\partial \theta_j}
+=
+-
+\sum_{i=1}^n
+\frac{
+\exp(X_i^T\theta^{(k)})X_{ij}\exp(-p X_{ij}\theta_j^{(k)})
+}{
+1+\exp(X_i^T\theta^{(k)})
+}
+\exp(p X_{ij}\theta_j)
++
+\sum_{i=1}^n Y_i X_{ij}.
+$$
+
+Setting this derivative equal to zero yields the equation
+
+$$
+-\sum_{i=1}^n
+\frac{
+\exp(X_i^T\theta^{(k)})X_{ij}\exp(-p X_{ij}\theta_j^{(k)})
+}{
+1+\exp(X_i^T\theta^{(k)})
+}
+\exp(p X_{ij}\theta_j)
++
+\sum_{i=1}^n Y_i X_{ij}
+=0,
+$$
+
+for each $j=1,\dots,p$, which is exactly the required result.
+
+```{r}
+mm_surrogate <- function(theta, theta_old, X, y) {
+  n <- nrow(X)
+  p <- ncol(X)
+  
+  eta_old <- as.vector(X %*% theta_old)
+  w_old <- exp(eta_old) / (1 + exp(eta_old))
+  
+  term1 <- 0
+  for (i in 1:n) {
+    inner_sum <- 0
+    for (j in 1:p) {
+      inner_sum <- inner_sum + exp(p * X[i, j] * (theta[j] - theta_old[j]))
+    }
+    term1 <- term1 - (1 / p) * w_old[i] * inner_sum
+  }
+  
+  term2 <- sum(y * as.vector(X %*% theta))
+  
+  term1 + term2
+}
+```
+
+## Brief interpretation
+
+The key idea of MM is to replace the original log-likelihood by a surrogate function that is easier to optimize. In part (A), the convexity of $-\log(1+\nu)$ gives a tangent-line lower bound. In part (B), the arithmetic-geometric mean inequality separates the coordinates of $\theta$. As a result, the surrogate function becomes separable in the components $\theta_j$, making iterative optimization easier.
+
+# Problem 3
+
+In this problem, I implemented logistic regression in four different ways and compared the results using one simulated dataset. The simulation model was
+
+$$
+\text{logit}\{P(Y_i=1 \mid X_i)\} = \beta_0 + \beta_1 X_i,
+$$
+
+with
+
+$$
+\beta_0 = 1, \qquad \beta_1 = 0.3, \qquad X_i \sim N(0,1), \qquad n=200.
+$$
+
+```{r}
+set.seed(731)
+
+n <- 200
+beta_true <- c(1, 0.3)
+
+x <- rnorm(n, mean = 0, sd = 1)
+X <- cbind(1, x)
+colnames(X) <- c("Intercept", "x")
+
+eta_true <- as.vector(X %*% beta_true)
+pi_true  <- 1 / (1 + exp(-eta_true))
+y <- rbinom(n, size = 1, prob = pi_true)
+
+dat <- data.frame(y = y, x = x)
+```
+
+## Helper functions
+
+```{r}
+negloglik_logistic <- function(beta, X, y) {
+  -loglik_logistic(beta, X, y)
+}
+
+neggrad_logistic <- function(beta, X, y) {
+  -grad_logistic(beta, X, y)
+}
+
+get_ci_from_hessian <- function(beta_hat, X, y, level = 0.95) {
+  H <- hess_logistic(beta_hat, X, y)
+  info <- -H
+  vcov_mat <- solve(info)
+  se <- sqrt(diag(vcov_mat))
+  z <- qnorm(1 - (1 - level) / 2)
+  
+  data.frame(
+    term = c("(Intercept)", "x"),
+    estimate = beta_hat,
+    se = se,
+    lower = beta_hat - z * se,
+    upper = beta_hat + z * se
+  )
+}
+```
+
+## Newton's method
+
+```{r}
+newton_logistic <- function(X, y, beta_init = c(0, 0), tol = 1e-8, max_iter = 100) {
+  beta <- beta_init
+  iter <- 0
+  beta_path <- matrix(beta, nrow = 1)
+  
+  repeat {
+    iter <- iter + 1
+    
+    g <- grad_logistic(beta, X, y)
+    H <- hess_logistic(beta, X, y)
+    
+    step <- solve(H, g)
+    beta_new <- beta - step
+    beta_path <- rbind(beta_path, beta_new)
+    
+    if (max(abs(beta_new - beta)) < tol || iter >= max_iter) {
+      beta <- beta_new
+      break
+    }
+    
+    beta <- beta_new
+  }
+  
+  list(
+    beta = beta,
+    iter = iter,
+    converged = (iter < max_iter),
+    path = beta_path,
+    loglik = loglik_logistic(beta, X, y)
+  )
+}
+```
+
+## MM algorithm
+
+```{r}
+mm_surrogate_coord <- function(theta_j, j, theta_old, X, y) {
+  n <- nrow(X)
+  p <- ncol(X)
+  
+  eta_old <- as.vector(X %*% theta_old)
+  w_old <- exp(eta_old) / (1 + exp(eta_old))
+  
+  z <- p * X[, j] * (theta_j - theta_old[j])
+  z <- pmin(z, 700)
+  
+  term1 <- -(1 / p) * sum(w_old * exp(z))
+  term2 <- sum(y * X[, j]) * theta_j
+  
+  term1 + term2
+}
+
+mm_logistic <- function(X, y, beta_init = c(0, 0), tol = 1e-8, max_iter = 500, interval = c(-10, 10)) {
+  beta <- beta_init
+  iter <- 0
+  p <- ncol(X)
+  beta_path <- matrix(beta, nrow = 1)
+  
+  repeat {
+    iter <- iter + 1
+    beta_old <- beta
+    beta_new <- beta_old
+    
+    for (j in 1:p) {
+      obj_j <- function(theta_j) {
+        -mm_surrogate_coord(theta_j, j, beta_old, X, y)
+      }
+      opt_j <- optimize(obj_j, interval = interval)
+      beta_new[j] <- opt_j$minimum
+    }
+    
+    beta_path <- rbind(beta_path, beta_new)
+    
+    if (max(abs(beta_new - beta_old)) < tol || iter >= max_iter) {
+      beta <- beta_new
+      break
+    }
+    
+    beta <- beta_new
+  }
+  
+  list(
+    beta = beta,
+    iter = iter,
+    converged = (iter < max_iter),
+    path = beta_path,
+    loglik = loglik_logistic(beta, X, y)
+  )
+}
+```
+
+## Fit all four methods
+
+```{r}
+beta_start <- c(0, 0)
+tol_val <- 1e-8
+
+time_newton <- system.time({
+  fit_newton <- newton_logistic(X, y, beta_init = beta_start, tol = tol_val, max_iter = 100)
+})
+
+time_mm <- system.time({
+  fit_mm <- mm_logistic(X, y, beta_init = beta_start, tol = tol_val, max_iter = 500, interval = c(-10, 10))
+})
+
+time_glm <- system.time({
+  fit_glm <- glm(y ~ x, family = binomial(link = "logit"), data = dat)
+})
+
+time_optim <- system.time({
+  fit_optim <- optim(
+    par = beta_start,
+    fn = negloglik_logistic,
+    gr = neggrad_logistic,
+    X = X,
+    y = y,
+    method = "BFGS",
+    hessian = TRUE,
+    control = list(reltol = tol_val, maxit = 1000)
+  )
+})
+```
+
+## Confidence intervals and summary tables
+
+```{r}
+ci_newton <- get_ci_from_hessian(fit_newton$beta, X, y)
+ci_newton$method <- "Newton"
+
+ci_mm <- get_ci_from_hessian(fit_mm$beta, X, y)
+ci_mm$method <- "MM"
+
+beta_glm <- coef(fit_glm)
+se_glm <- sqrt(diag(vcov(fit_glm)))
+ci_glm <- data.frame(
+  term = names(beta_glm),
+  estimate = as.vector(beta_glm),
+  se = se_glm,
+  lower = beta_glm - qnorm(0.975) * se_glm,
+  upper = beta_glm + qnorm(0.975) * se_glm,
+  method = "glm"
+)
+
+ci_optim <- get_ci_from_hessian(fit_optim$par, X, y)
+ci_optim$method <- "optim (BFGS)"
+
+coef_table <- rbind(
+  ci_newton[, c("method", "term", "estimate", "se", "lower", "upper")],
+  ci_mm[, c("method", "term", "estimate", "se", "lower", "upper")],
+  ci_glm[, c("method", "term", "estimate", "se", "lower", "upper")],
+  ci_optim[, c("method", "term", "estimate", "se", "lower", "upper")]
+)
+
+summary_table <- data.frame(
+  method = c("Newton", "MM", "glm", "optim (BFGS)"),
+  beta0_hat = c(fit_newton$beta[1], fit_mm$beta[1], coef(fit_glm)[1], fit_optim$par[1]),
+  beta1_hat = c(fit_newton$beta[2], fit_mm$beta[2], coef(fit_glm)[2], fit_optim$par[2]),
+  time_sec = c(time_newton["elapsed"], time_mm["elapsed"], time_glm["elapsed"], time_optim["elapsed"]),
+  iterations = c(fit_newton$iter, fit_mm$iter, fit_glm$iter, fit_optim$counts["function"])
+)
+
+coef_table_round <- coef_table
+coef_table_round[, c("estimate", "se", "lower", "upper")] <- round(
+  coef_table_round[, c("estimate", "se", "lower", "upper")], 4
+)
+
+summary_table_round <- summary_table
+summary_table_round[, c("beta0_hat", "beta1_hat", "time_sec")] <- round(
+  summary_table_round[, c("beta0_hat", "beta1_hat", "time_sec")], 4
+)
+
+coef_table_round
+summary_table_round
+```
+
+## Plots
+
+```{r}
+library(ggplot2)
+
+coef_table$term <- factor(coef_table$term, levels = c("(Intercept)", "x"))
+
+truth_df <- data.frame(
+  term = factor(c("(Intercept)", "x"), levels = c("(Intercept)", "x")),
+  truth = c(beta_true[1], beta_true[2])
+)
+
+ggplot(coef_table, aes(x = method, y = estimate)) +
+  geom_point(size = 3) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.15) +
+  facet_wrap(~ term, scales = "free_y") +
+  geom_hline(data = truth_df, aes(yintercept = truth), linetype = "dashed") +
+  theme_bw(base_size = 12) +
+  labs(
+    title = "Coefficient estimates and 95% confidence intervals",
+    x = "Method",
+    y = "Estimate"
+  ) +
+  theme(
+    text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 20, hjust = 1)
+  )
+```
+
+```{r}
+ggplot(summary_table, aes(x = method, y = time_sec)) +
+  geom_col() +
+  theme_bw(base_size = 12) +
+  labs(
+    title = "Computation time by method",
+    x = "Method",
+    y = "Elapsed time (seconds)"
+  ) +
+  theme(
+    text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 20, hjust = 1)
+  )
+```
+
+```{r}
+ggplot(summary_table, aes(x = method, y = iterations)) +
+  geom_col() +
+  theme_bw(base_size = 12) +
+  labs(
+    title = "Iterations to convergence",
+    x = "Method",
+    y = "Iterations"
+  ) +
+  theme(
+    text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 20, hjust = 1)
+  )
+```
+
+## Summary
+
+All four methods produced nearly identical coefficient estimates and confidence intervals, which is expected because they optimize the same logistic regression likelihood. Newton's method and `glm()` converged quickly and gave essentially the same answers. The BFGS method implemented through `optim()` also performed well, although its iteration count differs because it uses a quasi-Newton approximation rather than the exact Hessian. The MM algorithm converged to the same solution but typically required more iterations, reflecting the trade-off that MM often uses simpler updates at the cost of slower overall convergence.
+
+# Problem 4
+
+In this problem, I derive and implement an EM algorithm for right-censored exponential survival data, and then compare the results to those from an accelerated failure time (AFT) model fit using `survreg()`.
+
+Suppose the complete failure times satisfy
+
+$$
+T_1, \dots, T_n \overset{iid}{\sim} \text{Exponential}(\lambda),
+$$
+
+with density
+
+$$
+f(t; \lambda) = \lambda e^{-\lambda t}, \qquad t > 0.
+$$
+
+Because of right censoring, we do not observe all $T_i$. Instead, we observe
+
+$$
+Y_i = \min(T_i, C_i),
+$$
+
+together with the indicator
+
+$$
+\delta_i =
+\begin{cases}
+1, & \text{if } T_i \le C_i \text{ (not censored)} \\
+0, & \text{if } T_i > C_i \text{ (censored)}.
+\end{cases}
+$$
+
+## Complete-data log-likelihood
+
+If the full survival times $T_1, \dots, T_n$ were observed, the complete-data likelihood would be
+
+$$
+L_c(\lambda)
+=
+\prod_{i=1}^n \lambda e^{-\lambda T_i}
+=
+\lambda^n \exp\left(-\lambda \sum_{i=1}^n T_i\right).
+$$
+
+Therefore, the complete-data log-likelihood is
+
+$$
+\ell_c(\lambda)
+=
+n \log \lambda - \lambda \sum_{i=1}^n T_i.
+$$
+
+## E-step
+
+At iteration $k$, the EM algorithm computes
+
+$$
+Q(\lambda \mid \lambda^{(k)})
+=
+E\left[\ell_c(\lambda) \mid Y, \delta, \lambda^{(k)}\right].
+$$
+
+Since
+
+$$
+\ell_c(\lambda)
+=
+n \log \lambda - \lambda \sum_{i=1}^n T_i,
+$$
+
+we need
+
+$$
+E[T_i \mid Y_i, \delta_i, \lambda^{(k)}].
+$$
+
+For an uncensored observation, $\delta_i = 1$, so $T_i = Y_i$, and therefore
+
+$$
+E[T_i \mid Y_i, \delta_i = 1, \lambda^{(k)}] = Y_i.
+$$
+
+For a censored observation, $\delta_i = 0$, so $T_i > Y_i$. By the memoryless property of the exponential distribution,
+
+$$
+E[T_i \mid T_i > Y_i, \lambda^{(k)}]
+=
+Y_i + \frac{1}{\lambda^{(k)}}.
+$$
+
+Thus,
+
+$$
+E[T_i \mid Y_i, \delta_i, \lambda^{(k)}]
+=
+\delta_i Y_i + (1 - \delta_i)\left(Y_i + \frac{1}{\lambda^{(k)}}\right).
+$$
+
+Substituting into $Q(\lambda \mid \lambda^{(k)})$, we get
+
+$$
+Q(\lambda \mid \lambda^{(k)})
+=
+n \log \lambda
+-
+\lambda
+\sum_{i=1}^n
+\left[
+\delta_i Y_i + (1-\delta_i)\left(Y_i + \frac{1}{\lambda^{(k)}}\right)
+\right].
+$$
+
+So the E-step is
+
+$$
+\widehat{T}_i^{(k)}
+=
+E[T_i \mid Y_i, \delta_i, \lambda^{(k)}]
+=
+\delta_i Y_i + (1-\delta_i)\left(Y_i + \frac{1}{\lambda^{(k)}}\right).
+$$
+
+## M-step
+
+To obtain the M-step, maximize $Q(\lambda \mid \lambda^{(k)})$ with respect to $\lambda$.
+
+Differentiate:
+
+$$
+\frac{\partial Q(\lambda \mid \lambda^{(k)})}{\partial \lambda}
+=
+\frac{n}{\lambda}
+-
+\sum_{i=1}^n
+\left[
+\delta_i Y_i + (1-\delta_i)\left(Y_i + \frac{1}{\lambda^{(k)}}\right)
+\right].
+$$
+
+Set the derivative equal to zero:
+
+$$
+\frac{n}{\lambda}
+=
+\sum_{i=1}^n
+\left[
+\delta_i Y_i + (1-\delta_i)\left(Y_i + \frac{1}{\lambda^{(k)}}\right)
+\right].
+$$
+
+Hence, the M-step update is
+
+$$
+\lambda^{(k+1)}
+=
+\frac{n}{
+\sum_{i=1}^n
+\left[
+\delta_i Y_i + (1-\delta_i)\left(Y_i + \frac{1}{\lambda^{(k)}}\right)
+\right]
+}.
+$$
+
+Equivalently, if $m = \sum_{i=1}^n (1-\delta_i)$ is the number of censored observations, then
+
+$$
+\lambda^{(k+1)}
+=
+\frac{n}{\sum_{i=1}^n Y_i + \frac{m}{\lambda^{(k)}} }.
+$$
+
+Thus, the EM algorithm alternates between:
+
+- **E-step**: replace each censored $T_i$ by $Y_i + 1/\lambda^{(k)}$
+- **M-step**: update $\lambda$ using the formula above
+
+## Implement the EM algorithm in R
+
+```{r}
+library(survival)
+
+em_exp_censored <- function(y, delta, lambda_init = 0.01, tol = 1e-10, max_iter = 10000) {
+  lambda <- lambda_init
+  iter <- 0
+  path <- lambda
+  
+  repeat {
+    iter <- iter + 1
+    
+    expected_t <- ifelse(delta == 1, y, y + 1 / lambda)
+    lambda_new <- length(y) / sum(expected_t)
+    path <- c(path, lambda_new)
+    
+    if (abs(lambda_new - lambda) < tol || iter >= max_iter) {
+      lambda <- lambda_new
+      break
+    }
+    
+    lambda <- lambda_new
+  }
+  
+  list(
+    lambda = lambda,
+    iter = iter,
+    converged = (iter < max_iter),
+    path = path
+  )
+}
+```
+
+## Fit the veteran dataset
+
+```{r}
+data(veteran, package = "survival")
+
+y_vet <- veteran$time
+delta_vet <- veteran$status
+
+fit_em <- em_exp_censored(
+  y = y_vet,
+  delta = delta_vet,
+  lambda_init = 0.01,
+  tol = 1e-10,
+  max_iter = 10000
+)
+
+fit_em
+```
+
+I monitored convergence using the absolute change in successive parameter estimates,
+
+$$
+\left| \lambda^{(k+1)} - \lambda^{(k)} \right|,
+$$
+
+and stopped the algorithm when this quantity was smaller than $10^{-10}$.
+
+## 95% confidence interval for $\lambda$
+
+For right-censored exponential data, the observed-data likelihood is
+
+$$
+L(\lambda)
+=
+\prod_{i=1}^n
+\left[\lambda e^{-\lambda y_i}\right]^{\delta_i}
+\left[e^{-\lambda y_i}\right]^{1-\delta_i}
+=
+\lambda^{\sum_{i=1}^n \delta_i}
+\exp\left(-\lambda \sum_{i=1}^n y_i\right).
+$$
+
+Therefore, the observed-data log-likelihood is
+
+$$
+\ell(\lambda)
+=
+\left(\sum_{i=1}^n \delta_i\right)\log \lambda
+-
+\lambda \sum_{i=1}^n y_i.
+$$
+
+The score equation is
+
+$$
+\frac{\partial \ell(\lambda)}{\partial \lambda}
+=
+\frac{\sum_{i=1}^n \delta_i}{\lambda}
+-
+\sum_{i=1}^n y_i.
+$$
+
+Setting this equal to zero gives the MLE
+
+$$
+\hat{\lambda}
+=
+\frac{\sum_{i=1}^n \delta_i}{\sum_{i=1}^n y_i}.
+$$
+
+The second derivative is
+
+$$
+\ell''(\lambda)
+=
+-\frac{\sum_{i=1}^n \delta_i}{\lambda^2}.
+$$
+
+So the observed information is
+
+$$
+I(\lambda)
+=
+-\ell''(\lambda)
+=
+\frac{\sum_{i=1}^n \delta_i}{\lambda^2}.
+$$
+
+Thus, the approximate variance of $\hat{\lambda}$ is
+
+$$
+\mathrm{Var}(\hat{\lambda})
+\approx
+\frac{1}{I(\hat{\lambda})}
+=
+\frac{\hat{\lambda}^2}{\sum_{i=1}^n \delta_i},
+$$
+
+and the standard error is
+
+$$
+\mathrm{SE}(\hat{\lambda})
+=
+\frac{\hat{\lambda}}{\sqrt{\sum_{i=1}^n \delta_i}}.
+$$
+
+A Wald 95% confidence interval is therefore
+
+$$
+\hat{\lambda} \pm 1.96 \times \mathrm{SE}(\hat{\lambda}).
+$$
+
+```{r}
+lambda_hat_em <- fit_em$lambda
+r_events <- sum(delta_vet)
+
+se_lambda_em <- lambda_hat_em / sqrt(r_events)
+
+ci_em <- c(
+  lambda_hat_em - qnorm(0.975) * se_lambda_em,
+  lambda_hat_em + qnorm(0.975) * se_lambda_em
+)
+
+lambda_hat_em
+ci_em
+```
+
+## Compare with an exponential AFT model using survreg()
+
+An intercept-only exponential AFT model can be fit using `survreg()` via a Weibull model with scale fixed at 1. Under this parameterization, if the fitted location parameter is $\mu$, then the corresponding exponential rate parameter is
+
+$$
+\lambda = e^{-\mu}.
+$$
+
+```{r}
+fit_aft <- survreg(
+  Surv(time, status) ~ 1,
+  data = veteran,
+  dist = "weibull",
+  scale = 1
+)
+
+summary(fit_aft)
+```
+
+```{r}
+mu_hat <- coef(fit_aft)[1]
+se_mu  <- sqrt(vcov(fit_aft)[1, 1])
+
+lambda_hat_aft <- exp(-mu_hat)
+
+ci_mu <- c(
+  mu_hat - qnorm(0.975) * se_mu,
+  mu_hat + qnorm(0.975) * se_mu
+)
+
+ci_lambda_aft <- c(
+  exp(-ci_mu[2]),
+  exp(-ci_mu[1])
+)
+
+lambda_hat_aft
+ci_lambda_aft
+```
+
+## Compare the two approaches
+
+```{r}
+comparison_table <- data.frame(
+  method = c("EM", "survreg exponential AFT"),
+  lambda_hat = c(lambda_hat_em, lambda_hat_aft),
+  lower_95 = c(ci_em[1], ci_lambda_aft[1]),
+  upper_95 = c(ci_em[2], ci_lambda_aft[2])
+)
+
+comparison_table_round <- comparison_table
+comparison_table_round[, c("lambda_hat", "lower_95", "upper_95")] <- round(
+  comparison_table_round[, c("lambda_hat", "lower_95", "upper_95")],
+  6
+)
+
+comparison_table_round
+```
+
+## Plot the EM convergence path
+
+```{r}
+em_path_df <- data.frame(
+  iteration = 0:(length(fit_em$path) - 1),
+  lambda = fit_em$path
+)
+
+ggplot(em_path_df, aes(x = iteration, y = lambda)) +
+  geom_line() +
+  geom_point(size = 1.5) +
+  theme_bw(base_size = 12) +
+  labs(
+    title = "EM convergence path for lambda",
+    x = "Iteration",
+    y = expression(hat(lambda))
+  ) +
+  theme(text = element_text(face = "bold"))
+```
+
+## Summary
+
+I derived an EM algorithm for right-censored exponential survival data by treating the censored failure times as missing data. In the E-step, each censored observation is replaced by its conditional expectation under the exponential model, and in the M-step, $\lambda$ is updated by maximizing the expected complete-data log-likelihood. I monitored convergence using the absolute change in consecutive estimates of $\lambda$. I also computed a Wald 95% confidence interval using the observed information from the observed-data likelihood. Finally, I compared the EM estimate to that obtained from an intercept-only exponential AFT model fit by `survreg()`. The two estimates and their confidence intervals should be very similar because both methods are fitting the same exponential survival model under different parameterizations.
